@@ -1,9 +1,27 @@
-# Minesweeper (Android)
+# Minesweeper
 
-A modern, high-performance, deterministic **No-Guess Minesweeper** app for Android. Built in 100% pure Kotlin with Jetpack Compose, Google Material 3, and a custom hardware-accelerated canvas engine.
+A modern, high-performance, **No-Guess Minesweeper** app for Android. Built in 100% pure Kotlin with Jetpack Compose, Google Material 3, and a custom hardware-accelerated canvas engine.
 
 Every generated board is **100% logically solvable** from the very first tap—no 50/50 guesses are ever required.
 
+<p align="center">
+  <img width="200" alt="homepage" src="https://github.com/user-attachments/assets/4a54ea66-0d57-4a19-a765-8c8a8d73ffc7" />
+  <img width="200" alt="gamescreen2" src="https://github.com/user-attachments/assets/38219dfa-f00b-4fa3-a247-d3281ebb2f43" />
+  <img width="200" alt="gamescreen" src="https://github.com/user-attachments/assets/f09e9e73-0a5b-4f93-80a1-82dd77ebf848" />
+  <img width="200" alt="settingsscreen" src="https://github.com/user-attachments/assets/218b5df1-596c-4a9e-b477-f050662593db" />
+</p>
+
+
+<p align="center">
+    <a href="https://github.com/geotsant/Minesweeper/releases">
+        <img src="https://img.shields.io/github/v/release/geotsant/Minesweeper?include_prereleases&logo=github&style=for-the-badge&label=Latest%20Release" alt="Latest Release">
+    </a>
+    <a href="https://github.com/geotsant/Minesweeper/releases">
+        <img src="https://img.shields.io/github/downloads/geotsant/Minesweeper/total?logo=github&style=for-the-badge" alt="Total Downloads">
+    </a>
+    <img src="https://img.shields.io/badge/Android-11%2B-green?style=for-the-badge&logo=android" alt="Android 11+">
+    <img src="https://img.shields.io/badge/Kotlin-100%25-purple?style=for-the-badge&logo=kotlin" alt="Kotlin">
+</p>
 ---
 
 ## Features
