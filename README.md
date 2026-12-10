@@ -5,12 +5,11 @@ A modern, high-performance, **No-Guess Minesweeper** app for Android. Built in 1
 Every generated board is **100% logically solvable** from the very first tap—no 50/50 guesses are ever required.
 
 <p align="center">
-  <img width="200" alt="homepage" src="https://github.com/user-attachments/assets/4a54ea66-0d57-4a19-a765-8c8a8d73ffc7" />
-  <img width="200" alt="gamescreen2" src="https://github.com/user-attachments/assets/38219dfa-f00b-4fa3-a247-d3281ebb2f43" />
-  <img width="200" alt="gamescreen" src="https://github.com/user-attachments/assets/f09e9e73-0a5b-4f93-80a1-82dd77ebf848" />
-  <img width="200" alt="settingsscreen" src="https://github.com/user-attachments/assets/218b5df1-596c-4a9e-b477-f050662593db" />
+  <img width="200" height="2756" alt="mainscreen" src="https://github.com/user-attachments/assets/07297cb5-81fd-4a79-a3e6-537b13d5ad57" />
+  <img width="200" height="2756" alt="gamescreen1" src="https://github.com/user-attachments/assets/7e1c4bdc-9d4c-431b-a15c-9147c7724f69" />
+  <img width="200" height="2756" alt="gamescreen2" src="https://github.com/user-attachments/assets/db491bf3-fd6a-42cc-bec8-8b49d7ccd75b" />
+  <img width="200" height="2756" alt="settings" src="https://github.com/user-attachments/assets/c14e58e6-1a8e-46f0-950e-5911e14e1b51" />
 </p>
-
 
 <p align="center">
     <a href="https://github.com/geotsant/Minesweeper/releases">
