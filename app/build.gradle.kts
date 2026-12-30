@@ -3,6 +3,39 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+abstract class VerifyChangelogTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val changelogFile: RegularFileProperty
+
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun verifyAndCopy() {
+        val file = changelogFile.get().asFile
+        val version = versionName.get().trim()
+        if (!file.exists()) {
+            throw GradleException("Missing CHANGELOG.md at ${file.absolutePath}")
+        }
+        val content = file.readText()
+        val escaped = Regex.escape(version)
+        val headingPattern = Regex("(?m)^##\\s+\\[?v?$escaped]?(?:\\s|$|-)")
+        if (!headingPattern.containsMatchIn(content)) {
+            throw GradleException(
+                "CHANGELOG.md has no entry for version '$version'. " +
+                    "Add a heading like '## [$version]' before building."
+            )
+        }
+        val outDir = outputDir.get().asFile
+        outDir.mkdirs()
+        file.copyTo(outDir.resolve("CHANGELOG.md"), overwrite = true)
+    }
+}
+
 android {
     namespace = "com.example.minesweeper"
     compileSdk {
@@ -13,8 +46,8 @@ android {
         applicationId = "com.example.minesweeper"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,6 +69,21 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+val verifyAndBundleChangelog = tasks.register<VerifyChangelogTask>("verifyAndBundleChangelog") {
+    changelogFile.set(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
+    versionName.set(android.defaultConfig.versionName!!)
+    outputDir.set(layout.buildDirectory.dir("generated/changelogAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            verifyAndBundleChangelog,
+            VerifyChangelogTask::outputDir
+        )
     }
 }
 

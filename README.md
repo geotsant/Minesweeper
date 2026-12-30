@@ -1,6 +1,6 @@
 # Minesweeper
 
-A modern, high-performance, **No-Guess Minesweeper** app for Android. Built in 100% pure Kotlin with Jetpack Compose, Google Material 3, and a custom hardware-accelerated canvas engine.
+A modern, high-performance, **No-Guess Minesweeper** app for Android. Built in 100% pure Kotlin with Jetpack Compose, Material 3 Expressive, and a custom hardware-accelerated canvas engine.
 
 Every generated board is **100% logically solvable** from the very first tap—no 50/50 guesses are ever required.
 
@@ -26,20 +26,19 @@ Every generated board is **100% logically solvable** from the very first tap—n
 ## Features
 
 - **100% Deterministic (No-Guess) Logic**: Built-in multi-tier deductive logic solver ensures that every generated puzzle can be deduced purely through logic without random guessing.
-- **Ultra-Fast Board Generation**: Instant opening generation with organic opening chunk capping (never carves out huge empty chunks).
+- **Ultra-Fast Board Generation**: Instant opening generation with organic opening chunk capping (never carves out huge empty chunks), with a morphing shape loader if generation takes longer than 150 ms.
 - **Standard Dimensions**: 18 columns × 32 rows with 150 mines.
-- **Nordic AMOLED Minimalist Aesthetic**:
-  - Pure `#000000` AMOLED black background for maximum battery efficiency and infinite contrast.
-  - Pure flat Google Material 3 (M3) architecture with zero elevation lift, no harsh borders, and smooth capsule pill geometry.
-  - 7 curated earthy color themes: **Olive Gold**, **Terracotta Red**, **Slate Blue**, **Dusky Purple**, **Burnt Orange**, **Forest Green**, and **Parchment White**.
-  - Harmonized typography: UI fonts and counters dynamically adopt a very light, vibrant tint of the selected theme color.
+- **Material 3 Expressive Design**:
+  - Dynamic wallpaper theming on Android 12+ (`dynamicDarkColorScheme` / `dynamicLightColorScheme`) with a sage fallback palette on older versions and a dark/light mode toggle.
+  - Expressive polygon shapes, spring-physics transitions, chunky typography with tabular numerals, a floating pill toolbar, and an Expressive bottom sheet result overlay.
+  - Slowly rotating decorative shape badges on the main menu hero card and the result overlay, respecting system reduced-motion settings.
 - **Fluid Multi-Touch Canvas**:
   - Simultaneous 2-finger pinch zoom and fluid panning.
-  - Smooth 1-finger momentum drag with calibrated inertia fling scrolling.
-  - Clean seamless keycap rendering with rounded exterior corners and subpixel edge overlap.
+  - Smooth 1-finger panning and mouse-wheel zoom support.
+  - Seamless cell rendering with rounded exterior block corners, matching rounded game board corners, and 15-pointed Boom-shaped mines.
 - **Customizable UX**:
-  - Adjustable long-press delay slider (100 ms – 600 ms).
-  - Quick chord actions on revealed numbers.
+  - Adjustable long-press delay slider (100 ms – 600 ms) with an expressive thick-track slider.
+  - Tap to flag or chord revealed numbers, and long-press to uncover cells.
   - Completely silent and distraction-free (zero haptics).
 - **Offline Leaderboard**: Tracks your 5 fastest completed games with date stamps.
 - **Automatic State Preservation**: Saves game progress on pause or app exit and resumes seamlessly.
@@ -49,10 +48,10 @@ Every generated board is **100% logically solvable** from the very first tap—n
 ## Tech Stack & Architecture
 
 - **Language**: 100% Pure Kotlin (zero native C/Rust dependencies)
-- **UI Toolkit**: Jetpack Compose + Google Material 3 (M3)
+- **UI Toolkit**: Jetpack Compose + Material 3 Expressive
 - **Game Board**: Custom Android View (`MinesweeperBoardView`) with hardware-accelerated Canvas drawing and zero-allocation frame loops
 - **Deductive Solver**: `NoGuessSolver.kt` (custom multi-tier constraint propagation and 50/50 bottleneck breaker)
-- **Target SDK**: Android 15 (API 35), Min SDK: Android 8.0 (API 26)
+- **Target SDK**: API 37 (`compileSdk` 37), Min SDK: Android 7.0 (API 24)
 
 ---
 
@@ -62,7 +61,7 @@ Every generated board is **100% logically solvable** from the very first tap—n
 
 - [Android Studio Ladybug (or newer)](https://developer.android.com/studio)
 - JDK 17 or higher
-- Android SDK 35
+- Android SDK 37
 
 ### Clone & Build
 
@@ -101,14 +100,17 @@ Minesweeper/
 │   │   │   ├── MinesweeperEngine.kt   # Core game state & fast logic engine
 │   │   │   └── NoGuessSolver.kt       # Multi-tier deductive solver & generator
 │   │   ├── model/
-│   │   │   ├── AppColorTheme.kt       # 7 curated M3 color themes & tokens
-│   │   │   ├── GameDifficulty.kt      # Board configuration (18x32, 150 mines)
+│   │   │   ├── GameDifficulty.kt      # Board configuration (18x32, 150 mines) & long-press prefs
 │   │   │   ├── GameStateManager.kt    # Persistent game save/restore
-│   │   │   └── LeaderboardManager.kt  # Local high score records
-│   │   ├── ui/theme/                  # M3 Theme, Color palettes & Typography
+│   │   │   ├── LeaderboardManager.kt  # Local high score records
+│   │   │   └── ThemePreferences.kt    # Dark/light theme preference storage
+│   │   ├── ui/
+│   │   │   ├── components/            # Expressive buttons, slider, morphing loader & badges
+│   │   │   ├── screens/               # MainMenuScreen, GameScreen, SettingsScreen
+│   │   │   └── theme/                 # M3E Theme, Color palettes, Motion, Shapes & Typography
 │   │   ├── view/
 │   │   │   └── MinesweeperBoardView.kt# Touch gestures, zoom/pan & Canvas rendering
-│   │   └── MainActivity.kt            # Jetpack Compose navigation & screens
+│   │   └── MainActivity.kt            # Jetpack Compose navigation & app entry point
 │   └── src/test/java/                 # Automated unit tests for solver & logic
 └── build.gradle.kts
 ```

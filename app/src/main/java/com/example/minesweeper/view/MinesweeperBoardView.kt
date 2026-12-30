@@ -1,13 +1,12 @@
 package com.example.minesweeper.view
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -18,15 +17,20 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.OverScroller
-import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.res.ResourcesCompat
+import com.example.minesweeper.R
 import com.example.minesweeper.core.MinesweeperEngine
-import com.example.minesweeper.model.AppColorTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
+import androidx.core.graphics.withTranslation
 
 class MinesweeperBoardView @JvmOverloads constructor(
     context: Context,
@@ -56,26 +60,44 @@ class MinesweeperBoardView @JvmOverloads constructor(
 
     var longPressDurationMs: Long = 250
     var onGameStateChangedListener: ((status: Int, minesRemaining: Int) -> Unit)? = null
+    var onGeneratingStateChanged: ((isGenerating: Boolean) -> Unit)? = null
 
     fun setThemeColors(
-        accentColor: Int,
-        highlightColor: Int,
-        onAccentColor: Int = 0xFF000000.toInt(),
-        tileBaseColor: Int = 0xFF2B2D25.toInt()
+        backgroundColor: Int,
+        tileBaseColor: Int,
+        primaryColor: Int,
+        onPrimaryColor: Int,
+        tertiaryColor: Int,
+        errorColor: Int,
+        onErrorColor: Int,
+        errorContainerColor: Int,
+        onErrorContainerColor: Int,
+        mineBodyColor: Int,
+        mineSpikeColor: Int
     ) {
-        cellExplodedPaint.color = accentColor
-        diggedBorderPaint.color = accentColor
-        tileFlaggedPaint.color = accentColor
-        mineCenterPaint.color = accentColor
-        mineExplodedCenterPaint.color = accentColor
-        textPaint.color = highlightColor
+        bgPaint.color = backgroundColor
+        cellRevealedPaint.color = backgroundColor
         tileBasePaint.color = tileBaseColor
-        flagPennantPaint.color = 0xFF000000.toInt()
-        flagPolePaint.color = 0xFF000000.toInt()
-        flagBasePaint.color = 0xFF000000.toInt()
-        mineExplodedBodyPaint.color = 0xFF000000.toInt()
-        mineExplodedSpikePaint.color = 0xFF000000.toInt()
-        crossPaint.color = 0xFF000000.toInt()
+
+        textPaint.color = primaryColor
+        dugBorderPaint.color = primaryColor
+        tileFlaggedPaint.color = primaryColor
+        flagPennantPaint.color = onPrimaryColor
+        flagPolePaint.color = onPrimaryColor
+        flagBasePaint.color = onPrimaryColor
+
+        cellExplodedPaint.color = errorColor
+        mineExplodedBodyPaint.color = onErrorColor
+        mineExplodedSpikePaint.color = onErrorColor
+        mineExplodedCenterPaint.color = errorColor
+
+        tileWrongFlagPaint.color = errorContainerColor
+        wrongFlagIconPaint.color = onErrorContainerColor
+        crossPaint.color = onErrorContainerColor
+
+        mineBodyPaint.color = mineBodyColor
+        mineSpikePaint.color = mineSpikeColor
+        mineCenterPaint.color = tertiaryColor
         invalidate()
     }
 
@@ -103,31 +125,35 @@ class MinesweeperBoardView @JvmOverloads constructor(
     // AMOLED Black and Olive Gold (#85804C) Palette
     private val bgPaint = Paint().apply { color = 0xFF000000.toInt() }
 
-    // Unrevealed Keycap Tile: Lighter charcoal-olive tile for clear contrast against black digged cells
+    // Unrevealed Keycap Tile: Lighter charcoal-olive tile for clear contrast against black dug cells
     private val tileBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B2D25.toInt() }
 
-    // Revealed Cells: Pure AMOLED Black, rounded at exterior corners of digged blocks
+    // Revealed Cells: Pure AMOLED Black, rounded at exterior corners of dug blocks
     private val cellRevealedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt() }
     private val cellExplodedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF85804C.toInt() }
 
-    // Thin line in Olive Gold (#85804C) drawn only on middle third of sides of digged (revealed) cells
-    private val diggedBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // Thin line in Olive Gold (#85804C) drawn only on middle third of sides of dug (revealed) cells
+    private val dugBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF85804C.toInt()
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 2f
     }
 
-    // Typography: Roboto Bold, UNIFIED single color for all numbers (1-8) (Olive Gold Light)
-    private val singleNumberColor = 0xFFA6A168.toInt()
+    // Chunky typography for board numbers (1-8)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = singleNumberColor
+        color = 0xFFB7D09B.toInt()
         textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = requireNotNull(ResourcesCompat.getFont(context, R.font.google_sans_flex_black))
     }
 
-    // Flagged Cell Tile: #85804C accent when marked as mine for high contrast clarity
-    private val tileFlaggedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF85804C.toInt() }
+    // Flagged & wrong-flag cell paints
+    private val tileFlaggedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB7D09B.toInt() }
+    private val tileWrongFlagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF93000A.toInt() }
+    private val wrongFlagIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFFDAD6.toInt()
+        style = Paint.Style.FILL
+    }
 
     // Solid Black Flag (#000000) drawn inside the #85804C cell
     private val flagPennantPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -183,19 +209,10 @@ class MinesweeperBoardView @JvmOverloads constructor(
 
     private val textBounds = Rect()
     private val flagPath = Path()
+    private val minePath = Path()
     private val cellPath = Path()
     private val cornerRadii = FloatArray(8)
     private val cellRect = RectF()
-
-    init {
-        val currentTheme = AppColorTheme.getSelectedTheme(context)
-        setThemeColors(
-            accentColor = currentTheme.primary.toArgb(),
-            highlightColor = currentTheme.primaryLight.toArgb(),
-            onAccentColor = currentTheme.onPrimary.toArgb(),
-            tileBaseColor = currentTheme.surfaceTile.toArgb()
-        )
-    }
 
     // Dynamic Multi-touch Pinch Zoom & Fluid 2-Finger Pan
     private var prevFocusX = 0f
@@ -261,7 +278,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
         touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         // Disable single-finger double-tap-and-hold zoom completely
         scaleDetector.isQuickScaleEnabled = false
-        diggedBorderPaint.strokeWidth = max(1.5f, context.resources.displayMetrics.density * 0.75f)
+        dugBorderPaint.strokeWidth = max(1.5f, context.resources.displayMetrics.density * 0.75f)
     }
 
     private fun reinitBuffer() {
@@ -367,6 +384,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
         return super.onGenericMotionEvent(event)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         parent?.requestDisallowInterceptTouchEvent(true)
 
@@ -438,7 +456,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
                 val dy = focusY - lastTouchY
 
                 if (count == 1) {
-                    val dist = Math.hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()).toFloat()
+                    val dist = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()).toFloat()
                     if (dist > touchSlop && !longPressTriggered) {
                         longPressRunnable?.let { handler.removeCallbacks(it) }
                         isDragging = true
@@ -526,15 +544,17 @@ class MinesweeperBoardView @JvmOverloads constructor(
     private fun handleTapAt(x: Float, y: Float, currentTimeMs: Long) {
         val eng = engine ?: return
         if (isGeneratingBoard) return
-        val coords = screenToBoard(x, y) ?: return
-        val (r, c) = coords
+        val cords = screenToBoard(x, y) ?: return
+        val (r, c) = cords
 
         if (eng.isFirstMove()) {
             isGeneratingBoard = true
+            onGeneratingStateChanged?.invoke(true)
             CoroutineScope(Dispatchers.Default).launch {
                 val changed = eng.handleTap(r, c, currentTimeMs)
                 withContext(Dispatchers.Main) {
                     isGeneratingBoard = false
+                    onGeneratingStateChanged?.invoke(false)
                     if (changed) {
                         onGameStateChangedListener?.invoke(eng.getGameStatus(), eng.getMinesRemaining())
                         invalidate()
@@ -552,8 +572,8 @@ class MinesweeperBoardView @JvmOverloads constructor(
 
     private fun handleLongPressAt(x: Float, y: Float, currentTimeMs: Long) {
         val eng = engine ?: return
-        val coords = screenToBoard(x, y) ?: return
-        val (r, c) = coords
+        val cords = screenToBoard(x, y) ?: return
+        val (r, c) = cords
 
         val changed = eng.handleLongPress(r, c, currentTimeMs)
         if (changed) {
@@ -562,7 +582,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
         }
     }
 
-    private fun isCellDigged(r: Int, c: Int, rows: Int, cols: Int): Boolean {
+    private fun isCellDug(r: Int, c: Int, rows: Int, cols: Int): Boolean {
         if (r !in 0 until rows || c !in 0 until cols) return false
         val idx = r * cols + c
         if (idx !in boardBuffer.indices) return false
@@ -583,12 +603,11 @@ class MinesweeperBoardView @JvmOverloads constructor(
     }
 
     private fun isCellPartOfBlock(r: Int, c: Int, rows: Int, cols: Int): Boolean {
-        return isCellDigged(r, c, rows, cols) || isCellFlagged(r, c, rows, cols)
+        return isCellDug(r, c, rows, cols) || isCellFlagged(r, c, rows, cols)
     }
 
     private fun isSideTouchingBlockOrBorder(r: Int, c: Int, rows: Int, cols: Int): Boolean {
-        if (r !in 0 until rows || c !in 0 until cols) return true
-        return isCellPartOfBlock(r, c, rows, cols)
+        return r !in 0 until rows || c !in 0 until cols || isCellPartOfBlock(r, c, rows, cols)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -612,70 +631,77 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val startRow = max(0, ((-panY) / cellSize).toInt())
         val endRow = min(rows - 1, ((height - panY) / cellSize).toInt() + 1)
 
-        canvas.save()
-        canvas.translate(panX, panY)
+        canvas.withTranslation(panX, panY) {
+            // Pass 0: Fill the entire board area with tileBasePaint (#171813),
+            // with rounded outer corners matching the cell corner radius.
+            val boardW = cols * cellSize
+            val boardH = rows * cellSize
+            val boardCornerRadius = max(4f, cellSize * 0.22f)
+            drawRoundRect(
+                0f,
+                0f,
+                boardW,
+                boardH,
+                boardCornerRadius,
+                boardCornerRadius,
+                tileBasePaint
+            )
 
-        // Pass 0: Fill the entire board area with tileBasePaint (#171813).
-        // This forms a continuous, seamless backdrop with ZERO gaps between unrevealed cells.
-        val boardW = cols * cellSize
-        val boardH = rows * cellSize
-        canvas.drawRect(0f, 0f, boardW, boardH, tileBasePaint)
+            // Pass 1: Draw revealed/flagged cells, numbers, flags, mines
+            for (r in startRow..endRow) {
+                val top = r * cellSize
+                val bottom = (r + 1) * cellSize
+                for (c in startCol..endCol) {
+                    val left = c * cellSize
+                    val right = (c + 1) * cellSize
+                    val idx = r * cols + c
+                    val cellByte = boardBuffer[idx].toInt() and 0xFF
 
-        // Pass 1: Draw revealed/flagged cells, numbers, flags, mines
-        for (r in startRow..endRow) {
-            val top = r * cellSize
-            val bottom = (r + 1) * cellSize
-            for (c in startCol..endCol) {
-                val left = c * cellSize
-                val right = (c + 1) * cellSize
-                val idx = r * cols + c
-                val cellByte = boardBuffer[idx].toInt() and 0xFF
-
-                drawCell(canvas, r, c, rows, cols, left, top, right, bottom, cellSize, cellByte)
+                    drawCell(this, r, c, rows, cols, left, top, right, bottom, cellSize, cellByte)
+                }
             }
-        }
 
-        // Pass 2: Draw thin line in #85804C ONLY between adjacent digged cells when zoomed in closer
-        val baseScale = if (defaultScale > 0.001f) defaultScale else scaleFactor
-        val zoomRatio = scaleFactor / baseScale
-        // Invisible at default zoom (1.0x), zoomed out (<1.0x), or a bit closer (up to 1.30x)
-        val fadeStart = 1.30f
-        val fadeEnd = 1.65f
+            // Pass 2: Draw thin line in #85804C ONLY between adjacent dug cells when zoomed in closer
+            val baseScale = if (defaultScale > 0.001f) defaultScale else scaleFactor
+            val zoomRatio = scaleFactor / baseScale
+            // Invisible at default zoom (1.0x), zoomed out (<1.0x), or a bit closer (up to 1.30x)
+            val fadeStart = 1.30f
+            val fadeEnd = 1.65f
 
-        if (zoomRatio > fadeStart) {
-            val alphaFactor = ((zoomRatio - fadeStart) / (fadeEnd - fadeStart)).coerceIn(0f, 1f)
-            val alpha = (alphaFactor * 255).toInt()
-            if (alpha > 0) {
-                diggedBorderPaint.alpha = alpha
+            if (zoomRatio > fadeStart) {
+                val alphaFactor = ((zoomRatio - fadeStart) / (fadeEnd - fadeStart)).coerceIn(0f, 1f)
+                val alpha = (alphaFactor * 255).toInt()
+                if (alpha > 0) {
+                    dugBorderPaint.alpha = alpha
 
-                val s3 = cellSize / 3f
-                val s23 = cellSize * 2f / 3f
-                for (r in startRow..endRow) {
-                    val top = r * cellSize
-                    val edgeY = (r + 1) * cellSize
-                    for (c in startCol..endCol) {
-                        val idx = r * cols + c
-                        val cellByte = boardBuffer[idx].toInt() and 0xFF
-                        val isRevealed = (cellByte and MinesweeperEngine.FLAG_REVEALED) != 0
-                        val isExploded = (cellByte and MinesweeperEngine.FLAG_EXPLODED) != 0
+                    val s3 = cellSize / 3f
+                    val s23 = cellSize * 2f / 3f
+                    for (r in startRow..endRow) {
+                        val top = r * cellSize
+                        val edgeY = (r + 1) * cellSize
+                        for (c in startCol..endCol) {
+                            val idx = r * cols + c
+                            val cellByte = boardBuffer[idx].toInt() and 0xFF
+                            val isRevealed = (cellByte and MinesweeperEngine.FLAG_REVEALED) != 0
+                            val isExploded = (cellByte and MinesweeperEngine.FLAG_EXPLODED) != 0
 
-                        if (isRevealed && !isExploded) {
-                            val left = c * cellSize
-                            val edgeX = (c + 1) * cellSize
-                            // Draw middle-third tick line between this digged cell and adjacent digged cells
-                            if (isCellDigged(r, c + 1, rows, cols)) {
-                                canvas.drawLine(edgeX, top + s3, edgeX, top + s23, diggedBorderPaint)
-                            }
-                            if (isCellDigged(r + 1, c, rows, cols)) {
-                                canvas.drawLine(left + s3, edgeY, left + s23, edgeY, diggedBorderPaint)
+                            if (isRevealed && !isExploded) {
+                                val left = c * cellSize
+                                val edgeX = (c + 1) * cellSize
+                                // Draw middle-third tick line between this  cell and adjacent dug cells
+                                if (isCellDug(r, c + 1, rows, cols)) {
+                                    drawLine(edgeX, top + s3, edgeX, top + s23, dugBorderPaint)
+                                }
+                                if (isCellDug(r + 1, c, rows, cols)) {
+                                    drawLine(left + s3, edgeY, left + s23, edgeY, dugBorderPaint)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        canvas.restore()
+        }
     }
 
     private fun drawCell(
@@ -705,16 +731,16 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val cx = (left + right) * 0.5f
         val cy = (top + bottom) * 0.5f
 
-        // Only round corners that are outer corners of the connected block (not touching board borders)
+        // Round outer corners of connected blocks and the 4 outer corners of the board
         val up = isSideTouchingBlockOrBorder(r - 1, c, rows, cols)
         val down = isSideTouchingBlockOrBorder(r + 1, c, rows, cols)
         val leftSide = isSideTouchingBlockOrBorder(r, c - 1, rows, cols)
         val rightSide = isSideTouchingBlockOrBorder(r, c + 1, rows, cols)
 
-        val roundTL = !up && !leftSide
-        val roundTR = !up && !rightSide
-        val roundBL = !down && !leftSide
-        val roundBR = !down && !rightSide
+        val roundTL = (!up && !leftSide) || (r == 0 && c == 0)
+        val roundTR = (!up && !rightSide) || (r == 0 && c == cols - 1)
+        val roundBL = (!down && !leftSide) || (r == rows - 1 && c == 0)
+        val roundBR = (!down && !rightSide) || (r == rows - 1 && c == cols - 1)
 
         val cornerRadius = max(4f, cellSize * 0.22f)
         val tl = if (roundTL) cornerRadius else 0f
@@ -748,7 +774,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
                 return
             }
 
-            // Pure AMOLED Black digged cell (only pure black, no gray color)
+            // Pure AMOLED Black dug cell (only pure black, no gray color)
             canvas.drawPath(cellPath, cellRevealedPaint)
 
             if (value == MinesweeperEngine.VALUE_MINE) {
@@ -761,61 +787,96 @@ class MinesweeperBoardView @JvmOverloads constructor(
                 canvas.drawText(text, cx, textY, textPaint)
             }
         } else if (isFlagged) {
-            canvas.drawPath(cellPath, tileFlaggedPaint)
-            drawFlag(canvas, cx, cy, cellSize)
             if (isWrongFlag) {
-                val crossStroke = max(5.5f, cellSize * 0.12f)
-                crossPaint.strokeWidth = crossStroke
-                crossPaint.strokeCap = Paint.Cap.ROUND
-                val crossExt = cellSize * 0.30f
-                canvas.drawLine(cx - crossExt, cy - crossExt, cx + crossExt, cy + crossExt, crossPaint)
-                canvas.drawLine(cx + crossExt, cy - crossExt, cx - crossExt, cy + crossExt, crossPaint)
+                canvas.drawPath(cellPath, tileWrongFlagPaint)
+                drawFlag(canvas, cx, cy, cellSize, isWrongFlag = true)
+            } else {
+                canvas.drawPath(cellPath, tileFlaggedPaint)
+                drawFlag(canvas, cx, cy, cellSize, isWrongFlag = false)
             }
         }
     }
 
-    private fun drawFlag(canvas: Canvas, cx: Float, cy: Float, size: Float) {
-        val poleX = cx - size * 0.08f
-        val topY = cy - size * 0.28f
-        val botY = cy + size * 0.24f
-        val baseY = cy + size * 0.26f
+    private fun drawFlag(canvas: Canvas, cx: Float, cy: Float, size: Float, isWrongFlag: Boolean = false) {
+        val fillPaint = if (isWrongFlag) {
+            wrongFlagIconPaint.apply { style = Paint.Style.FILL }
+        } else {
+            flagPennantPaint
+        }
 
-        val stroke = max(2f, size * 0.06f)
-        flagPolePaint.strokeWidth = stroke
-        flagBasePaint.strokeWidth = stroke
+        // Vector flag from 24x24 viewBox (M14.4 6 L14 4 H5 v17 h2 v-7 h5.6 l0.4 2 h7 V6 z),
+        // centered around its bounding box center (12.5, 12.5).
+        val s = (size * 0.80f) / 24f
+        fun fx(x: Float) = cx + (x - 12.5f) * s
+        fun fy(y: Float) = cy + (y - 12.5f) * s
 
-        // Flagpole and base in solid Black (#000000)
-        canvas.drawLine(poleX, topY, poleX, baseY, flagPolePaint)
-        canvas.drawLine(poleX - size * 0.14f, baseY, poleX + size * 0.14f, baseY, flagBasePaint)
-
-        // Clean sharp triangular flag pennant in solid Black (#000000)
         flagPath.reset()
-        flagPath.moveTo(poleX, topY)
-        flagPath.lineTo(poleX + size * 0.32f, topY + size * 0.15f)
-        flagPath.lineTo(poleX, topY + size * 0.30f)
+        flagPath.moveTo(fx(14.4f), fy(6f))
+        flagPath.lineTo(fx(14f), fy(4f))
+        flagPath.lineTo(fx(5f), fy(4f))
+        flagPath.lineTo(fx(5f), fy(21f))
+        flagPath.lineTo(fx(7f), fy(21f))
+        flagPath.lineTo(fx(7f), fy(14f))
+        flagPath.lineTo(fx(12.6f), fy(14f))
+        flagPath.lineTo(fx(13f), fy(16f))
+        flagPath.lineTo(fx(20f), fy(16f))
+        flagPath.lineTo(fx(20f), fy(6f))
         flagPath.close()
-        canvas.drawPath(flagPath, flagPennantPaint)
+        canvas.drawPath(flagPath, fillPaint)
     }
 
     private fun drawMine(canvas: Canvas, cx: Float, cy: Float, size: Float, isExploded: Boolean) {
         val bodyPaint = if (isExploded) mineExplodedBodyPaint else mineBodyPaint
-        val spikePaint = if (isExploded) mineExplodedSpikePaint else mineSpikePaint
-        val centerPaint = if (isExploded) mineExplodedCenterPaint else mineCenterPaint
+        buildBoomPath(minePath, cx, cy, outerRadius = size * 0.36f)
+        canvas.drawPath(minePath, bodyPaint)
+    }
 
-        val r = size * 0.20f
-        val spikeLen = size * 0.29f
-        val diagLen = spikeLen * 0.707f
+    /**
+     * Populates [path] with a 15-pointed Material 3 Expressive Boom silhouette
+     * (sharp burst spikes with subtle tip rounding and smooth rounded inner valleys).
+     */
+    private fun buildBoomPath(path: Path, cx: Float, cy: Float, outerRadius: Float) {
+        val points = 15
+        val innerRadius = outerRadius * 0.42f
+        val step = (2.0 * PI / points)
+        val tipT = 0.08f
+        val valleyT = 0.32f
 
-        // 4 Clean crossed spike lines (8 spikes)
-        canvas.drawLine(cx - spikeLen, cy, cx + spikeLen, cy, spikePaint)
-        canvas.drawLine(cx, cy - spikeLen, cx, cy + spikeLen, spikePaint)
-        canvas.drawLine(cx - diagLen, cy - diagLen, cx + diagLen, cy + diagLen, spikePaint)
-        canvas.drawLine(cx - diagLen, cy + diagLen, cx + diagLen, cy - diagLen, spikePaint)
+        path.reset()
+        for (i in 0 until points) {
+            val aTip = -PI / 2.0 + i * step
+            val aValley = aTip + step * 0.5
+            val aPrevValley = aTip - step * 0.5
+            val aNextTip = aTip + step
 
-        // Core sphere
-        canvas.drawCircle(cx, cy, r, bodyPaint)
+            val tipX = cx + outerRadius * cos(aTip).toFloat()
+            val tipY = cy + outerRadius * sin(aTip).toFloat()
+            val valX = cx + innerRadius * cos(aValley).toFloat()
+            val valY = cy + innerRadius * sin(aValley).toFloat()
+            val prevValX = cx + innerRadius * cos(aPrevValley).toFloat()
+            val prevValY = cy + innerRadius * sin(aPrevValley).toFloat()
+            val nextTipX = cx + outerRadius * cos(aNextTip).toFloat()
+            val nextTipY = cy + outerRadius * sin(aNextTip).toFloat()
 
-        // Center dot
-        canvas.drawCircle(cx, cy, r * 0.35f, centerPaint)
+            val pTipStartX = prevValX + (tipX - prevValX) * (1f - tipT)
+            val pTipStartY = prevValY + (tipY - prevValY) * (1f - tipT)
+            val pTipEndX = tipX + (valX - tipX) * tipT
+            val pTipEndY = tipY + (valY - tipY) * tipT
+
+            val pValStartX = tipX + (valX - tipX) * (1f - valleyT)
+            val pValStartY = tipY + (valY - tipY) * (1f - valleyT)
+            val pValEndX = valX + (nextTipX - valX) * valleyT
+            val pValEndY = valY + (nextTipY - valY) * valleyT
+
+            if (i == 0) {
+                path.moveTo(pTipStartX, pTipStartY)
+            } else {
+                path.lineTo(pTipStartX, pTipStartY)
+            }
+            path.quadTo(tipX, tipY, pTipEndX, pTipEndY)
+            path.lineTo(pValStartX, pValStartY)
+            path.quadTo(valX, valY, pValEndX, pValEndY)
+        }
+        path.close()
     }
 }

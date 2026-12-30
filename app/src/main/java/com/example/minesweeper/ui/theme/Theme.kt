@@ -1,58 +1,94 @@
 package com.example.minesweeper.ui.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import android.app.Activity
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import com.example.minesweeper.model.AppColorTheme
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
-// Official Google Material 3 Shape Scale
-val M3Shapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(28.dp)
-)
+@Composable
+private fun animateColorScheme(target: ColorScheme, reducedMotion: Boolean): ColorScheme {
+    val spec = remember(reducedMotion) { M3EMotion.effectsColorSpring(reducedMotion) }
 
-fun createM3ColorScheme(theme: AppColorTheme) = darkColorScheme(
-    primary = theme.primary,
-    onPrimary = theme.onPrimary,
-    primaryContainer = theme.primarySubtle,
-    onPrimaryContainer = theme.textPrimary,
-    secondary = theme.primaryLight,
-    onSecondary = theme.onPrimary,
-    secondaryContainer = theme.surfaceVariant,
-    onSecondaryContainer = theme.textPrimary,
-    tertiary = theme.primarySubtle,
-    onTertiary = theme.textPrimary,
-    background = BlackPure,
-    onBackground = theme.textPrimary,
-    surface = theme.surface,
-    onSurface = theme.textPrimary,
-    surfaceVariant = theme.surfaceVariant,
-    onSurfaceVariant = theme.textMuted,
-    surfaceContainer = theme.surface,
-    surfaceContainerHigh = theme.surfaceVariant,
-    surfaceContainerHighest = theme.surfaceTile,
-    outline = theme.outline,
-    outlineVariant = theme.outline
-)
+    @Composable
+    fun anim(color: Color): Color {
+        val animated by animateColorAsState(targetValue = color, animationSpec = spec, label = "themeColor")
+        return animated
+    }
+
+    return target.copy(
+        primary = anim(target.primary),
+        onPrimary = anim(target.onPrimary),
+        primaryContainer = anim(target.primaryContainer),
+        onPrimaryContainer = anim(target.onPrimaryContainer),
+        secondary = anim(target.secondary),
+        onSecondary = anim(target.onSecondary),
+        secondaryContainer = anim(target.secondaryContainer),
+        onSecondaryContainer = anim(target.onSecondaryContainer),
+        tertiary = anim(target.tertiary),
+        onTertiary = anim(target.onTertiary),
+        tertiaryContainer = anim(target.tertiaryContainer),
+        onTertiaryContainer = anim(target.onTertiaryContainer),
+        error = anim(target.error),
+        onError = anim(target.onError),
+        errorContainer = anim(target.errorContainer),
+        onErrorContainer = anim(target.onErrorContainer),
+        background = anim(target.background),
+        onBackground = anim(target.onBackground),
+        surface = anim(target.surface),
+        onSurface = anim(target.onSurface),
+        surfaceVariant = anim(target.surfaceVariant),
+        onSurfaceVariant = anim(target.onSurfaceVariant),
+        surfaceContainerLowest = anim(target.surfaceContainerLowest),
+        surfaceContainerLow = anim(target.surfaceContainerLow),
+        surfaceContainer = anim(target.surfaceContainer),
+        surfaceContainerHigh = anim(target.surfaceContainerHigh),
+        surfaceContainerHighest = anim(target.surfaceContainerHighest),
+        outline = anim(target.outline),
+        outlineVariant = anim(target.outlineVariant)
+    )
+}
 
 @Composable
 fun MinesweeperTheme(
-    colorTheme: AppColorTheme = AppColorTheme.OLIVE_GOLD,
     darkTheme: Boolean = true,
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    val reducedMotion = remember(context) { M3EMotion.isReducedMotionEnabled(context) }
+
+    val baseScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        if (darkTheme) FallbackDarkColorScheme else FallbackLightColorScheme
+    }
+
+    val animatedScheme = animateColorScheme(baseScheme, reducedMotion)
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !darkTheme
+            insetsController.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
     MaterialTheme(
-        colorScheme = createM3ColorScheme(colorTheme),
-        typography = Typography,
-        shapes = M3Shapes,
+        colorScheme = animatedScheme,
+        typography = ChunkyTypography,
+        shapes = M3EShapes,
         content = content
     )
 }

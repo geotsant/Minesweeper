@@ -104,43 +104,16 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun testAppColorThemes() {
-        val themes = com.example.minesweeper.model.AppColorTheme.entries
-        assertEquals(7, themes.size)
+    fun testFallbackColorSchemesContrastAndMotionTokens() {
+        val dark = com.example.minesweeper.ui.theme.FallbackDarkColorScheme
+        val light = com.example.minesweeper.ui.theme.FallbackLightColorScheme
 
-        val olive = com.example.minesweeper.model.AppColorTheme.OLIVE_GOLD
-        assertEquals(0xFF85804C.toInt(), (olive.primary.value shr 32).toInt())
+        assertNotEquals(dark.background, dark.onBackground)
+        assertNotEquals(dark.primary, dark.onPrimary)
+        assertNotEquals(light.background, light.onBackground)
+        assertNotEquals(light.primary, light.onPrimary)
 
-        val terracotta = com.example.minesweeper.model.AppColorTheme.TERRACOTTA_RED
-        assertEquals(0xFF8C473A.toInt(), (terracotta.primary.value shr 32).toInt())
-
-        val slate = com.example.minesweeper.model.AppColorTheme.SLATE_BLUE
-        assertEquals(0xFF425864.toInt(), (slate.primary.value shr 32).toInt())
-
-        val dusky = com.example.minesweeper.model.AppColorTheme.DUSKY_PURPLE
-        assertEquals(0xFF574B5A.toInt(), (dusky.primary.value shr 32).toInt())
-
-        val burnt = com.example.minesweeper.model.AppColorTheme.BURNT_ORANGE
-        assertEquals(0xFFA46338.toInt(), (burnt.primary.value shr 32).toInt())
-
-        val forest = com.example.minesweeper.model.AppColorTheme.FOREST_GREEN
-        assertEquals(0xFF4F5E45.toInt(), (forest.primary.value shr 32).toInt())
-
-        val parchment = com.example.minesweeper.model.AppColorTheme.PARCHMENT_WHITE
-        assertEquals(0xFFECE9DF.toInt(), (parchment.primary.value shr 32).toInt())
-
-        for (theme in themes) {
-            assertEquals("onPrimary for ${theme.displayName} must be Black (0xFF000000)", 0xFF000000.toInt(), (theme.onPrimary.value shr 32).toInt())
-            assertNotEquals("textPrimary for ${theme.displayName} must not be white", 0xFFFFFFFF.toInt(), (theme.textPrimary.value shr 32).toInt())
-            assertNotEquals("primaryLight for ${theme.displayName} must not be white", 0xFFFFFFFF.toInt(), (theme.primaryLight.value shr 32).toInt())
-        }
-
-        assertEquals(0xFFE2DC96.toInt(), (olive.textPrimary.value shr 32).toInt())
-        assertEquals(0xFFE89F96.toInt(), (terracotta.textPrimary.value shr 32).toInt())
-        assertEquals(0xFF99C2DB.toInt(), (slate.textPrimary.value shr 32).toInt())
-        assertEquals(0xFFCEACDA.toInt(), (dusky.textPrimary.value shr 32).toInt())
-        assertEquals(0xFFE9AD85.toInt(), (burnt.textPrimary.value shr 32).toInt())
-        assertEquals(0xFFB2D4A2.toInt(), (forest.textPrimary.value shr 32).toInt())
-        assertEquals(0xFFE8E1CD.toInt(), (parchment.textPrimary.value shr 32).toInt())
+        assertEquals(1600f, com.example.minesweeper.ui.theme.M3EMotion.PRIMARY_STIFFNESS, 0.01f)
+        assertEquals(1.0f, com.example.minesweeper.ui.theme.M3EMotion.PRIMARY_DAMPING, 0.01f)
     }
 }
