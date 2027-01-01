@@ -20,18 +20,37 @@ import android.widget.OverScroller
 import androidx.core.content.res.ResourcesCompat
 import com.example.minesweeper.R
 import com.example.minesweeper.core.MinesweeperEngine
+import com.example.minesweeper.ui.theme.BoardShapeTokens
+import com.example.minesweeper.ui.theme.M3EMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import androidx.core.graphics.withTranslation
 
+/**
+ * Hardware-accelerated custom View for the Minesweeper board.
+ *
+ * Responsibilities:
+ * - Canvas rendering of unrevealed tiles, dug cells, flags, numbers, and mines in three passes
+ *   (board background, per-cell details, zoomed-in dug-cell edge lines).
+ * - Rounded block/cell corners, including the 8dp corner notch on an undug cell when the other
+ *   three cells of a 2x2 are dug.
+ * - Multi-touch gestures: 2-finger pinch zoom/pan, 1-finger pan/fling, tap to flag/chord,
+ *   long-press to uncover, and mouse-wheel zoom.
+ * - Theme colors pushed from Compose via [setThemeColors].
+ * - Per-cell M3 Expressive spring bounces when cells are uncovered or flagged
+ *   (disabled by Settings -> Animations / system reduced motion).
+ */
 class MinesweeperBoardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -43,6 +62,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
             val isNewInstance = (field !== value)
             field = value
             reinitBuffer()
+            clearCellAnimations()
             if (isNewInstance) {
                 resetViewport()
             }
@@ -54,6 +74,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
     fun notifyNewGame() {
         isGeneratingBoard = false
         reinitBuffer()
+        clearCellAnimations()
         resetViewport()
         invalidate()
     }
@@ -62,18 +83,34 @@ class MinesweeperBoardView @JvmOverloads constructor(
     var onGameStateChangedListener: ((status: Int, minesRemaining: Int) -> Unit)? = null
     var onGeneratingStateChanged: ((isGenerating: Boolean) -> Unit)? = null
 
+    /**
+     * Enables the per-cell uncover/flag bounce animations. Controlled by the Settings
+     * "Animations" switch; turning it off cancels any bounce currently running.
+     */
+    var animationsEnabled: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                clearCellAnimations()
+                invalidate()
+            }
+        }
+
     fun setThemeColors(
         backgroundColor: Int,
         tileBaseColor: Int,
         primaryColor: Int,
-        onPrimaryColor: Int,
         tertiaryColor: Int,
+        tertiaryContainerColor: Int,
+        onTertiaryContainerColor: Int,
         errorColor: Int,
         onErrorColor: Int,
         errorContainerColor: Int,
         onErrorContainerColor: Int,
         mineBodyColor: Int,
-        mineSpikeColor: Int
+        mineSpikeColor: Int,
+        numberColors: IntArray
     ) {
         bgPaint.color = backgroundColor
         cellRevealedPaint.color = backgroundColor
@@ -81,10 +118,14 @@ class MinesweeperBoardView @JvmOverloads constructor(
 
         textPaint.color = primaryColor
         dugBorderPaint.color = primaryColor
-        tileFlaggedPaint.color = primaryColor
-        flagPennantPaint.color = onPrimaryColor
-        flagPolePaint.color = onPrimaryColor
-        flagBasePaint.color = onPrimaryColor
+        // Flags use the tertiary container role, matching M3E tonal containment.
+        tileFlaggedPaint.color = tertiaryContainerColor
+        flagPennantPaint.color = onTertiaryContainerColor
+        flagPolePaint.color = onTertiaryContainerColor
+        flagBasePaint.color = onTertiaryContainerColor
+        for (i in 0 until 8) {
+            numberRamp[i] = if (i < numberColors.size) numberColors[i] else primaryColor
+        }
 
         cellExplodedPaint.color = errorColor
         mineExplodedBodyPaint.color = onErrorColor
@@ -112,8 +153,41 @@ class MinesweeperBoardView @JvmOverloads constructor(
     private var lastTouchY = 0f
     private var touchSlop = 0f
 
-    // Reusable byte buffer for zero allocation state synchronization
+    // Reusable byte buffers for zero allocation state synchronization and change detection
     private var boardBuffer = ByteArray(0)
+    private var preBuffer = ByteArray(0)
+    private var postBuffer = ByteArray(0)
+
+    // Per-cell damped spring bounce state for uncover/flag feedback (keyed by r * cols + c)
+    private var animScale = FloatArray(0)
+    private var animStartScale = FloatArray(0)
+    private var animElapsed = FloatArray(0)
+    private var animDelay = FloatArray(0)
+    private var animActive = BooleanArray(0)
+    private var activeAnimCount = 0
+    private var animFrameNanos = 0L
+    private var animTickerRunning = false
+    private val animRunnable = object : Runnable {
+        override fun run() {
+            animTickerRunning = false
+            if (!animationsEnabled) {
+                clearCellAnimations()
+                return
+            }
+            val now = System.nanoTime()
+            val dt = if (animFrameNanos == 0L) 0f else {
+                ((now - animFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            }
+            animFrameNanos = now
+            if (stepCellAnimations(dt)) {
+                invalidate()
+                animTickerRunning = true
+                postOnAnimation(this)
+            } else {
+                animFrameNanos = 0L
+            }
+        }
+    }
 
     // Touch gesture tracking
     private var downX = 0f
@@ -121,6 +195,9 @@ class MinesweeperBoardView @JvmOverloads constructor(
     private var longPressTriggered = false
     private val handler = Handler(Looper.getMainLooper())
     private var longPressRunnable: Runnable? = null
+
+    private val density = context.resources.displayMetrics.density
+    private var numberRamp = IntArray(8) { 0xFFB7D09B.toInt() }
 
     // AMOLED Black and Olive Gold (#85804C) Palette
     private val bgPaint = Paint().apply { color = 0xFF000000.toInt() }
@@ -211,8 +288,13 @@ class MinesweeperBoardView @JvmOverloads constructor(
     private val flagPath = Path()
     private val minePath = Path()
     private val cellPath = Path()
+    private val notchPath = Path()
+    private val notchOval = RectF()
     private val cornerRadii = FloatArray(8)
-    private val cellRect = RectF()
+    private val notchRadiusPx = BoardShapeTokens.cellNotchRadius.value * density
+    private val minCornerRadiusPx = BoardShapeTokens.minCornerRadius.value * density
+    private val cellCornerRatio =
+        BoardShapeTokens.cellCornerRadius.value / BoardShapeTokens.BASE_CELL_DP
 
     // Dynamic Multi-touch Pinch Zoom & Fluid 2-Finger Pan
     private var prevFocusX = 0f
@@ -256,7 +338,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
             val oldScale = scaleFactor
             val scaleDelta = detector.scaleFactor - 1.0f
             val amplifiedFactor = 1.0f + scaleDelta * 1.25f
-            scaleFactor = (scaleFactor * amplifiedFactor).coerceIn(0.25f, 5.0f)
+            scaleFactor = (scaleFactor * amplifiedFactor).coerceIn(minAllowedScale, 5.0f)
             panX = focusX - (focusX - panX) * (scaleFactor / oldScale)
             panY = focusY - (focusY - panY) * (scaleFactor / oldScale)
 
@@ -286,8 +368,22 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val size = eng.getRows() * eng.getCols()
         if (boardBuffer.size != size) {
             boardBuffer = ByteArray(size)
+            preBuffer = ByteArray(size)
+            postBuffer = ByteArray(size)
+        }
+        if (animScale.size != size) {
+            animScale = FloatArray(size) { 1f }
+            animStartScale = FloatArray(size)
+            animElapsed = FloatArray(size)
+            animDelay = FloatArray(size)
+            animActive = BooleanArray(size)
+            activeAnimCount = 0
         }
     }
+
+    // Furthest zoom-out is half the fitted board size (general zoom cap is 5x fitted).
+    private val minAllowedScale: Float
+        get() = (if (defaultScale > 0f) defaultScale else 1f) * 0.5f
 
     fun resetViewport() {
         val eng = engine ?: return
@@ -300,8 +396,8 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val fitScale = min(fitScaleX, fitScaleY)
 
         defaultScale = fitScale
-        // Fit vertical board cleanly within screen bounds
-        scaleFactor = fitScale.coerceIn(0.25f, 4.0f)
+        // Fit vertical board cleanly within screen bounds.
+        scaleFactor = fitScale.coerceIn(fitScale * 0.5f, 4.0f)
 
         val boardW = cols * baseCellSize * scaleFactor
         val boardH = rows * baseCellSize * scaleFactor
@@ -312,19 +408,9 @@ class MinesweeperBoardView @JvmOverloads constructor(
         clampPan()
     }
 
-    fun zoomTo(focusX: Float, focusY: Float, targetScale: Float) {
-        val oldScale = scaleFactor
-        scaleFactor = targetScale.coerceIn(0.25f, 5.0f)
-        panX = focusX - (focusX - panX) * (scaleFactor / oldScale)
-        panY = focusY - (focusY - panY) * (scaleFactor / oldScale)
-        scroller.forceFinished(true)
-        clampPan()
-        invalidate()
-    }
-
     fun zoomAround(focusX: Float, focusY: Float, factor: Float) {
         val oldScale = scaleFactor
-        scaleFactor = (scaleFactor * factor).coerceIn(0.25f, 5.0f)
+        scaleFactor = (scaleFactor * factor).coerceIn(minAllowedScale, 5.0f)
         panX = focusX - (focusX - panX) * (scaleFactor / oldScale)
         panY = focusY - (focusY - panY) * (scaleFactor / oldScale)
         scroller.forceFinished(true)
@@ -335,6 +421,13 @@ class MinesweeperBoardView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         resetViewport()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(animRunnable)
+        animTickerRunning = false
+        animFrameNanos = 0L
+        super.onDetachedFromWindow()
     }
 
     private fun getPanBounds(): FloatArray {
@@ -382,6 +475,98 @@ class MinesweeperBoardView @JvmOverloads constructor(
             }
         }
         return super.onGenericMotionEvent(event)
+    }
+
+    private fun clearCellAnimations() {
+        removeCallbacks(animRunnable)
+        animTickerRunning = false
+        animFrameNanos = 0L
+        if (animScale.isNotEmpty()) animScale.fill(1f)
+        if (animActive.isNotEmpty()) animActive.fill(false)
+        activeAnimCount = 0
+    }
+
+    /**
+     * Compares the board before/after an action and starts a small M3 Expressive spring
+     * bounce on newly uncovered cells (cascading outward by ring) and newly placed flags.
+     */
+    private fun startCellAnimations(
+        before: ByteArray,
+        after: ByteArray,
+        rows: Int,
+        cols: Int,
+        originR: Int,
+        originC: Int
+    ) {
+        if (!animationsEnabled) return
+        reinitBuffer()
+        val size = min(rows * cols, min(before.size, after.size))
+        if (animScale.size < size) return
+        var started = false
+        for (idx in 0 until size) {
+            val old = before[idx].toInt() and 0xFF
+            val new = after[idx].toInt() and 0xFF
+            if (old == new) continue
+            val oldRevealed = (old and (MinesweeperEngine.FLAG_REVEALED or MinesweeperEngine.FLAG_EXPLODED)) != 0
+            val newRevealed = (new and (MinesweeperEngine.FLAG_REVEALED or MinesweeperEngine.FLAG_EXPLODED)) != 0
+            val oldFlag = (old and MinesweeperEngine.FLAG_FLAGGED) != 0
+            val newFlag = (new and MinesweeperEngine.FLAG_FLAGGED) != 0
+            val startScale = when {
+                !oldRevealed && newRevealed -> REVEAL_START_SCALE
+                !oldFlag && newFlag && !newRevealed -> FLAG_START_SCALE
+                else -> continue
+            }
+            val r = idx / cols
+            val c = idx % cols
+            val ring = max(abs(r - originR), abs(c - originC))
+            val delay = min(BOUNCE_MAX_STAGGER_SECONDS, ring * BOUNCE_STAGGER_SECONDS)
+            if (!animActive[idx]) activeAnimCount++
+            animStartScale[idx] = startScale
+            animElapsed[idx] = 0f
+            animDelay[idx] = delay
+            animActive[idx] = true
+            animScale[idx] = if (delay <= 0f) startScale else 1f
+            started = true
+        }
+        if (started && !animTickerRunning) {
+            animTickerRunning = true
+            animFrameNanos = System.nanoTime()
+            postOnAnimation(animRunnable)
+        }
+    }
+
+    /**
+     * Advances every active cell spring by [dt] seconds using the closed-form underdamped
+     * spring response using the board bounce tokens (fast-spatial character, slightly snappier).
+     * Returns true while at least one cell is still bouncing.
+     */
+    private fun stepCellAnimations(dt: Float): Boolean {
+        if (activeAnimCount == 0) return false
+        val omega = sqrt(BOUNCE_STIFFNESS)
+        val zetaOmega = BOUNCE_DAMPING_RATIO * omega
+        val omegaD = omega * sqrt(1f - BOUNCE_DAMPING_RATIO * BOUNCE_DAMPING_RATIO)
+        for (idx in animActive.indices) {
+            if (!animActive[idx]) continue
+            if (animDelay[idx] > 0f) {
+                animDelay[idx] -= dt
+                if (animDelay[idx] > 0f) continue
+                animElapsed[idx] = 0f
+                animScale[idx] = animStartScale[idx]
+            }
+            animElapsed[idx] += dt
+            val t = animElapsed[idx]
+            val decay = exp(-zetaOmega * t)
+            if (t >= BOUNCE_DURATION_SECONDS || decay < BOUNCE_SETTLE_CUTOFF) {
+                animActive[idx] = false
+                activeAnimCount = (activeAnimCount - 1).coerceAtLeast(0)
+                animScale[idx] = 1f
+                continue
+            }
+            val diff = animStartScale[idx] - 1f
+            val angle = omegaD * t
+            animScale[idx] = 1f + decay * (diff * cos(angle) + (zetaOmega * diff / omegaD) * sin(angle))
+        }
+        return activeAnimCount > 0
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -546,24 +731,32 @@ class MinesweeperBoardView @JvmOverloads constructor(
         if (isGeneratingBoard) return
         val cords = screenToBoard(x, y) ?: return
         val (r, c) = cords
+        reinitBuffer()
 
         if (eng.isFirstMove()) {
             isGeneratingBoard = true
             onGeneratingStateChanged?.invoke(true)
+            eng.syncBoard(preBuffer)
+            val before = preBuffer.copyOf()
             CoroutineScope(Dispatchers.Default).launch {
                 val changed = eng.handleTap(r, c, currentTimeMs)
                 withContext(Dispatchers.Main) {
                     isGeneratingBoard = false
                     onGeneratingStateChanged?.invoke(false)
                     if (changed) {
+                        eng.syncBoard(postBuffer)
+                        startCellAnimations(before, postBuffer, eng.getRows(), eng.getCols(), r, c)
                         onGameStateChangedListener?.invoke(eng.getGameStatus(), eng.getMinesRemaining())
                         invalidate()
                     }
                 }
             }
         } else {
+            eng.syncBoard(preBuffer)
             val changed = eng.handleTap(r, c, currentTimeMs)
             if (changed) {
+                eng.syncBoard(postBuffer)
+                startCellAnimations(preBuffer, postBuffer, eng.getRows(), eng.getCols(), r, c)
                 onGameStateChangedListener?.invoke(eng.getGameStatus(), eng.getMinesRemaining())
                 invalidate()
             }
@@ -574,9 +767,13 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val eng = engine ?: return
         val cords = screenToBoard(x, y) ?: return
         val (r, c) = cords
+        reinitBuffer()
 
+        eng.syncBoard(preBuffer)
         val changed = eng.handleLongPress(r, c, currentTimeMs)
         if (changed) {
+            eng.syncBoard(postBuffer)
+            startCellAnimations(preBuffer, postBuffer, eng.getRows(), eng.getCols(), r, c)
             onGameStateChangedListener?.invoke(eng.getGameStatus(), eng.getMinesRemaining())
             invalidate()
         }
@@ -604,6 +801,73 @@ class MinesweeperBoardView @JvmOverloads constructor(
 
     private fun isCellPartOfBlock(r: Int, c: Int, rows: Int, cols: Int): Boolean {
         return isCellDug(r, c, rows, cols) || isCellFlagged(r, c, rows, cols)
+    }
+
+    /**
+     * Returns true when the cell is a mine auto-revealed after a loss (not the exploded mine).
+     * These corrected mines should not create an inner radius on neighboring cells.
+     */
+    private fun isCellCorrectedMine(r: Int, c: Int, rows: Int, cols: Int): Boolean {
+        if (r !in 0 until rows || c !in 0 until cols) return false
+        val idx = r * cols + c
+        if (idx !in boardBuffer.indices) return false
+        val b = boardBuffer[idx].toInt() and 0xFF
+        val isRevealed = (b and MinesweeperEngine.FLAG_REVEALED) != 0
+        val isExploded = (b and MinesweeperEngine.FLAG_EXPLODED) != 0
+        val value = b and MinesweeperEngine.MASK_VALUE
+        return isRevealed && !isExploded && value == MinesweeperEngine.VALUE_MINE
+    }
+
+    /**
+     * A cell counts toward the inner-radius notch only if it is dug and is not a corrected mine.
+     */
+    private fun isCellDugForNotch(r: Int, c: Int, rows: Int, cols: Int): Boolean {
+        return isCellDug(r, c, rows, cols) && !isCellCorrectedMine(r, c, rows, cols)
+    }
+
+    /**
+     * Returns true when the three cells surrounding corner (r + dr, c + dc) of cell (r, c)
+     * are dug, i.e. the cell is the remaining corner of a 2x2 block of dug cells.
+     * Corrected mines revealed after a loss are ignored so they don't add an inner radius.
+     */
+    private fun isThreeDugAroundCorner(
+        r: Int,
+        c: Int,
+        rows: Int,
+        cols: Int,
+        dr: Int,
+        dc: Int
+    ): Boolean {
+        return isCellDugForNotch(r + dr, c, rows, cols) &&
+            isCellDugForNotch(r, c + dc, rows, cols) &&
+            isCellDugForNotch(r + dr, c + dc, rows, cols)
+    }
+
+    /**
+     * Carves a quarter-circle notch out of an undug cell's corner using the dug-cell color,
+     * giving it a rounded corner facing the adjacent 2x2 dug group.
+     * [inwardX]/[inwardY] point from the cell corner toward the cell center.
+     */
+    private fun drawCornerNotch(
+        canvas: Canvas,
+        cornerX: Float,
+        cornerY: Float,
+        inwardX: Float,
+        inwardY: Float,
+        radius: Float
+    ) {
+        if (radius <= 0f) return
+        val centerX = cornerX + inwardX * radius
+        val centerY = cornerY + inwardY * radius
+        notchOval.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius)
+        notchPath.reset()
+        notchPath.moveTo(cornerX, cornerY)
+        notchPath.lineTo(cornerX + inwardX * radius, cornerY)
+        val startAngle = if (inwardY > 0f) 270f else 90f
+        val sweepAngle = -90f * inwardX * inwardY
+        notchPath.arcTo(notchOval, startAngle, sweepAngle, false)
+        notchPath.close()
+        canvas.drawPath(notchPath, cellRevealedPaint)
     }
 
     private fun isSideTouchingBlockOrBorder(r: Int, c: Int, rows: Int, cols: Int): Boolean {
@@ -636,7 +900,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
             // with rounded outer corners matching the cell corner radius.
             val boardW = cols * cellSize
             val boardH = rows * cellSize
-            val boardCornerRadius = max(4f, cellSize * 0.22f)
+            val boardCornerRadius = max(minCornerRadiusPx, cellSize * cellCornerRatio)
             drawRoundRect(
                 0f,
                 0f,
@@ -688,7 +952,7 @@ class MinesweeperBoardView @JvmOverloads constructor(
                             if (isRevealed && !isExploded) {
                                 val left = c * cellSize
                                 val edgeX = (c + 1) * cellSize
-                                // Draw middle-third tick line between this  cell and adjacent dug cells
+                                // Draw middle-third tick line between this cell and adjacent dug cells
                                 if (isCellDug(r, c + 1, rows, cols)) {
                                     drawLine(edgeX, top + s3, edgeX, top + s23, dugBorderPaint)
                                 }
@@ -717,11 +981,60 @@ class MinesweeperBoardView @JvmOverloads constructor(
         cellSize: Float,
         cellByte: Int
     ) {
+        val idx = r * cols + c
+        val scale = if (animationsEnabled && idx in animActive.indices && animActive[idx]) {
+            animScale[idx]
+        } else {
+            1f
+        }
+        if (scale != 1f) {
+            val cx = (left + right) * 0.5f
+            val cy = (top + bottom) * 0.5f
+            canvas.save()
+            canvas.scale(scale, scale, cx, cy)
+            drawCellContent(canvas, r, c, rows, cols, left, top, right, bottom, cellSize, cellByte)
+            canvas.restore()
+        } else {
+            drawCellContent(canvas, r, c, rows, cols, left, top, right, bottom, cellSize, cellByte)
+        }
+    }
+
+    private fun drawCellContent(
+        canvas: Canvas,
+        r: Int,
+        c: Int,
+        rows: Int,
+        cols: Int,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cellSize: Float,
+        cellByte: Int
+    ) {
         val isRevealed = (cellByte and MinesweeperEngine.FLAG_REVEALED) != 0
         val isFlagged = (cellByte and MinesweeperEngine.FLAG_FLAGGED) != 0
         val isExploded = (cellByte and MinesweeperEngine.FLAG_EXPLODED) != 0
         val isWrongFlag = (cellByte and MinesweeperEngine.FLAG_WRONG_FLAG) != 0
         val value = cellByte and MinesweeperEngine.MASK_VALUE
+
+        // Undug cell corner facing a 2x2 dug group gets an 8dp rounded corner.
+        // Wrong flags shown after a loss keep sharp corners next to revealed mines.
+        val notchRadius = min(notchRadiusPx, cellSize * 0.5f)
+        val canNotch = !isRevealed && !isExploded && !isWrongFlag
+        val notchTL = canNotch && isThreeDugAroundCorner(r, c, rows, cols, -1, -1)
+        val notchTR = canNotch && isThreeDugAroundCorner(r, c, rows, cols, -1, 1)
+        val notchBL = canNotch && isThreeDugAroundCorner(r, c, rows, cols, 1, -1)
+        val notchBR = canNotch && isThreeDugAroundCorner(r, c, rows, cols, 1, 1)
+        if (notchTL || notchTR || notchBL || notchBR) {
+            if (notchTL) drawCornerNotch(canvas, left, top, 1f, 1f, notchRadius)
+            if (notchTR) drawCornerNotch(canvas, right, top, -1f, 1f, notchRadius)
+            if (notchBL) drawCornerNotch(canvas, left, bottom, 1f, -1f, notchRadius)
+            if (notchBR) drawCornerNotch(canvas, right, bottom, -1f, -1f, notchRadius)
+            if (!isFlagged) {
+                return
+            }
+        }
 
         // Unrevealed cells are already seamlessly drawn by Pass 0 (board background)
         if (!isRevealed && !isFlagged && !isExploded) {
@@ -742,11 +1055,27 @@ class MinesweeperBoardView @JvmOverloads constructor(
         val roundBL = (!down && !leftSide) || (r == rows - 1 && c == 0)
         val roundBR = (!down && !rightSide) || (r == rows - 1 && c == cols - 1)
 
-        val cornerRadius = max(4f, cellSize * 0.22f)
-        val tl = if (roundTL) cornerRadius else 0f
-        val tr = if (roundTR) cornerRadius else 0f
-        val br = if (roundBR) cornerRadius else 0f
-        val bl = if (roundBL) cornerRadius else 0f
+        val cornerRadius = max(minCornerRadiusPx, cellSize * cellCornerRatio)
+        val tl = when {
+            notchTL -> notchRadius
+            roundTL -> cornerRadius
+            else -> 0f
+        }
+        val tr = when {
+            notchTR -> notchRadius
+            roundTR -> cornerRadius
+            else -> 0f
+        }
+        val br = when {
+            notchBR -> notchRadius
+            roundBR -> cornerRadius
+            else -> 0f
+        }
+        val bl = when {
+            notchBL -> notchRadius
+            roundBL -> cornerRadius
+            else -> 0f
+        }
 
         cornerRadii[0] = tl; cornerRadii[1] = tl
         cornerRadii[2] = tr; cornerRadii[3] = tr
@@ -780,7 +1109,8 @@ class MinesweeperBoardView @JvmOverloads constructor(
             if (value == MinesweeperEngine.VALUE_MINE) {
                 drawMine(canvas, cx, cy, cellSize, isExploded = false)
             } else if (value in 1..8) {
-                // Unified single color for all numbers (Olive Gold Light)
+                // Semantic per-number tonal ramp so each digit reads distinctly.
+                textPaint.color = numberRamp[value - 1]
                 val text = value.toString()
                 textPaint.getTextBounds(text, 0, text.length, textBounds)
                 val textY = cy + (textBounds.height() / 2f)
@@ -878,5 +1208,16 @@ class MinesweeperBoardView @JvmOverloads constructor(
             path.quadTo(valX, valY, pValEndX, pValEndY)
         }
         path.close()
+    }
+
+    private companion object {
+        const val BOUNCE_STIFFNESS = M3EMotion.BOARD_BOUNCE_STIFFNESS
+        const val BOUNCE_DAMPING_RATIO = M3EMotion.BOARD_BOUNCE_DAMPING
+        const val BOUNCE_DURATION_SECONDS = 0.36f
+        const val BOUNCE_STAGGER_SECONDS = 0.008f
+        const val BOUNCE_MAX_STAGGER_SECONDS = 0.08f
+        const val BOUNCE_SETTLE_CUTOFF = 0.0015f
+        const val REVEAL_START_SCALE = 0.72f
+        const val FLAG_START_SCALE = 0.5f
     }
 }

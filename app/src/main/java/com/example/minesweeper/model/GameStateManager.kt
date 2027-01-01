@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Base64
 import com.example.minesweeper.core.MinesweeperEngine
 
+/**
+ * Persists the in-progress board for the single active game session so the menu can
+ * offer RESUME and the game screen can restore state after the app is backgrounded.
+ */
 object GameStateManager {
     private const val PREFS_NAME = "minesweeper_active_game"
     private const val KEY_HAS_ACTIVE = "has_active_game"
@@ -71,7 +75,7 @@ object GameStateManager {
         val boardBytes = if (!base64.isNullOrEmpty()) {
             try {
                 Base64.decode(base64, Base64.NO_WRAP)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 ByteArray(rows * cols)
             }
         } else {

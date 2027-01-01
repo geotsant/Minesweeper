@@ -8,12 +8,14 @@ import androidx.compose.ui.graphics.Color
  * Fallback HCT tonal palettes used ONLY on Android < 12 (API < 31) where
  * dynamic wallpaper colors are unavailable.
  * Source seed: Neutral-sage hue (~115°, primary chroma 36, tertiary hue+60° chroma 24).
+ * All M3 color roles are specified so no baseline purple leaks through on older devices.
  */
 val FallbackDarkColorScheme = darkColorScheme(
     primary = Color(0xFFB7D09B),
     onPrimary = Color(0xFF233610),
     primaryContainer = Color(0xFF394D24),
     onPrimaryContainer = Color(0xFFD3EDB6),
+    inversePrimary = Color(0xFF50663A),
     secondary = Color(0xFFC1CAB4),
     onSecondary = Color(0xFF2B3324),
     secondaryContainer = Color(0xFF414939),
@@ -32,13 +34,31 @@ val FallbackDarkColorScheme = darkColorScheme(
     onSurface = Color(0xFFE1E4D9),
     surfaceVariant = Color(0xFF44483D),
     onSurfaceVariant = Color(0xFFC4C8BA),
-    surfaceContainerLowest = Color(0xFF0C0F0A),
-    surfaceContainerLow = Color(0xFF191D16),
+    surfaceTint = Color(0xFFB7D09B),
+    inverseSurface = Color(0xFFE1E4D9),
+    inverseOnSurface = Color(0xFF2B2F27),
+    outline = Color(0xFF8E9285),
+    outlineVariant = Color(0xFF44483D),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF363A32),
     surfaceContainer = Color(0xFF1D211A),
     surfaceContainerHigh = Color(0xFF282B24),
     surfaceContainerHighest = Color(0xFF32362E),
-    outline = Color(0xFF8E9285),
-    outlineVariant = Color(0xFF44483D)
+    surfaceContainerLow = Color(0xFF191D16),
+    surfaceContainerLowest = Color(0xFF0C0F0A),
+    surfaceDim = Color(0xFF11140E),
+    primaryFixed = Color(0xFFD3EDB6),
+    primaryFixedDim = Color(0xFFB7D09B),
+    onPrimaryFixed = Color(0xFF0F2001),
+    onPrimaryFixedVariant = Color(0xFF394D24),
+    secondaryFixed = Color(0xFFDDE6CF),
+    secondaryFixedDim = Color(0xFFC1CAB4),
+    onSecondaryFixed = Color(0xFF171E0F),
+    onSecondaryFixedVariant = Color(0xFF414939),
+    tertiaryFixed = Color(0xFFBBEBEC),
+    tertiaryFixedDim = Color(0xFFA0CFD0),
+    onTertiaryFixed = Color(0xFF002021),
+    onTertiaryFixedVariant = Color(0xFF1E4E4F)
 )
 
 val FallbackLightColorScheme = lightColorScheme(
@@ -46,6 +66,7 @@ val FallbackLightColorScheme = lightColorScheme(
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFD3EDB6),
     onPrimaryContainer = Color(0xFF0F2001),
+    inversePrimary = Color(0xFFB7D09B),
     secondary = Color(0xFF59624E),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFDDE6CF),
@@ -64,11 +85,29 @@ val FallbackLightColorScheme = lightColorScheme(
     onSurface = Color(0xFF1A1C17),
     surfaceVariant = Color(0xFFE0E4D5),
     onSurfaceVariant = Color(0xFF44483D),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF3F5EB),
+    surfaceTint = Color(0xFF50663A),
+    inverseSurface = Color(0xFF2E312B),
+    inverseOnSurface = Color(0xFFF0F2E8),
+    outline = Color(0xFF74786C),
+    outlineVariant = Color(0xFFC4C8BA),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFFF9FAF0),
     surfaceContainer = Color(0xFFEEF0E5),
     surfaceContainerHigh = Color(0xFFE8EAE0),
     surfaceContainerHighest = Color(0xFFE2E4DA),
-    outline = Color(0xFF74786C),
-    outlineVariant = Color(0xFFC4C8BA)
+    surfaceContainerLow = Color(0xFFF3F5EB),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFD9DBD2),
+    primaryFixed = Color(0xFFD3EDB6),
+    primaryFixedDim = Color(0xFFB7D09B),
+    onPrimaryFixed = Color(0xFF0F2001),
+    onPrimaryFixedVariant = Color(0xFF394D24),
+    secondaryFixed = Color(0xFFDDE6CF),
+    secondaryFixedDim = Color(0xFFC1CAB4),
+    onSecondaryFixed = Color(0xFF171E0F),
+    onSecondaryFixedVariant = Color(0xFF414939),
+    tertiaryFixed = Color(0xFFBBEBEC),
+    tertiaryFixedDim = Color(0xFFA0CFD0),
+    onTertiaryFixed = Color(0xFF002021),
+    onTertiaryFixedVariant = Color(0xFF1E4E4F)
 )

@@ -10,6 +10,9 @@ data class GameScore(
     val dateFormatted: String
 )
 
+/**
+ * Stores the fastest 5 game times shown in the main menu "FASTEST GAMES" list.
+ */
 object LeaderboardManager {
     private const val PREFS_NAME = "minesweeper_scores"
     private const val KEY_TOP_SCORES = "top_10_scores"

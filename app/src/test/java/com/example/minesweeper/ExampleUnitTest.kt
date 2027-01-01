@@ -69,16 +69,13 @@ class ExampleUnitTest {
             Pair(31, 0), Pair(31, 9), Pair(31, 17), Pair(5, 5)
         )
         for ((idx, pos) in testPositions.withIndex()) {
-            val start = System.currentTimeMillis()
             val solver = com.example.minesweeper.core.NoGuessSolver(32, 18)
             val mines = com.example.minesweeper.core.NoGuessSolver.generateNoGuessBoard(
                 32, 18, 150, pos.first, pos.second, kotlin.random.Random(12345 + idx * 7)
             )
-            val elapsed = System.currentTimeMillis() - start
             val solvable = solver.resetAndSolve(150, mines, pos.first, pos.second)
             val openingSize = solver.initialRevealed
             val mineCount = mines.count { it }
-            println("Pos $pos ($idx): Generated in ${elapsed}ms, opening=$openingSize cells, solvable=$solvable, mines=$mineCount")
             assertEquals(150, mineCount)
             assertTrue("Board must be 100% solvable with no 50/50!", solvable)
             assertTrue("Opening must be a small chunk (<= 18 cells)!", openingSize <= 18)
@@ -113,7 +110,7 @@ class ExampleUnitTest {
         assertNotEquals(light.background, light.onBackground)
         assertNotEquals(light.primary, light.onPrimary)
 
-        assertEquals(1600f, com.example.minesweeper.ui.theme.M3EMotion.PRIMARY_STIFFNESS, 0.01f)
-        assertEquals(1.0f, com.example.minesweeper.ui.theme.M3EMotion.PRIMARY_DAMPING, 0.01f)
+        assertEquals(1600f, com.example.minesweeper.ui.theme.M3EMotion.DEFAULT_EFFECTS_STIFFNESS, 0.01f)
+        assertEquals(1.0f, com.example.minesweeper.ui.theme.M3EMotion.DEFAULT_EFFECTS_DAMPING, 0.01f)
     }
 }
